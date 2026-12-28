@@ -15,6 +15,7 @@ namespace MesDatas.DataAcess
         private const string TorqueAckTimeoutModeColumnName = "TorqueAckTimeoutMode";
         private const string TorqueAckTimeoutSecondsColumnName = "TorqueAckTimeoutSeconds";
         private const string BanTorqueColumnName = "BanTorque";
+        private const string EnablePrePrintCheckColumnName = "EnablePrePrintCheck";
 
         // 初始化表格
         public static void InitTable()
@@ -28,6 +29,7 @@ namespace MesDatas.DataAcess
                     EnsureTorqueAckTimeoutModeColumn(db);
                     EnsureTorqueAckTimeoutSecondsColumn(db);
                     EnsureBanTorqueColumn(db);
+                    EnsureEnablePrePrintCheckColumn(db);
 
                     SystemInfo plcInfo = SystemInfo.Initalize();
                     if (!db.Queryable<SystemInfo>().Where(it => it.ID == plcInfo.ID).Any())
@@ -109,6 +111,24 @@ namespace MesDatas.DataAcess
             catch
             {
                 // 字段已存在或现场数据库不支持结构变更时不阻断启动，默认保持扭力功能启用。
+            }
+        }
+
+        /// <summary>
+        /// 兼容现场旧版 Access 数据库，确保打印前防重检查开关字段存在。
+        /// </summary>
+        private static void EnsureEnablePrePrintCheckColumn(SqlSugarClient db)
+        {
+            try
+            {
+                if (db.DbMaintenance.IsAnyColumn(SystemInfoTableName, EnablePrePrintCheckColumnName, false)) return;
+
+                db.Ado.ExecuteCommand($"ALTER TABLE {SystemInfoTableName} ADD COLUMN {EnablePrePrintCheckColumnName} BIT");
+                db.Ado.ExecuteCommand($"UPDATE {SystemInfoTableName} SET {EnablePrePrintCheckColumnName} = 0 WHERE {EnablePrePrintCheckColumnName} IS NULL");
+            }
+            catch
+            {
+                // 字段已存在或现场数据库不支持结构变更时不阻断启动，默认关闭以兼容旧逻辑。
             }
         }
 

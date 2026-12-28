@@ -149,6 +149,7 @@ namespace MesDatas.Views
             this.EnableGetNextBoard = new System.Windows.Forms.CheckBox();
             this.EnableTypeChangedVerify = new System.Windows.Forms.CheckBox();
             this.EnablePrintCode = new System.Windows.Forms.CheckBox();
+            this.chkEnablePrePrintCheck = new System.Windows.Forms.CheckBox();
             this.chkBanFixtureUpload = new System.Windows.Forms.CheckBox();
             this.chkBanTorque = new System.Windows.Forms.CheckBox();
             this.EnableResultUpload = new System.Windows.Forms.CheckBox();
@@ -1923,6 +1924,7 @@ namespace MesDatas.Views
             this.groupBox12.Controls.Add(this.EnableGetNextBoard);
             this.groupBox12.Controls.Add(this.EnableTypeChangedVerify);
             this.groupBox12.Controls.Add(this.EnablePrintCode);
+            this.groupBox12.Controls.Add(this.chkEnablePrePrintCheck);
             this.groupBox12.Controls.Add(this.chkBanFixtureUpload);
             this.groupBox12.Controls.Add(this.chkBanTorque);
             this.groupBox12.Controls.Add(this.EnableResultUpload);
@@ -2055,7 +2057,7 @@ namespace MesDatas.Views
             // 
             this.EnableUpperTooling.AutoSize = true;
             this.EnableUpperTooling.ImeMode = System.Windows.Forms.ImeMode.NoControl;
-            this.EnableUpperTooling.Location = new System.Drawing.Point(625, 134);
+            this.EnableUpperTooling.Location = new System.Drawing.Point(625, 138);
             this.EnableUpperTooling.Margin = new System.Windows.Forms.Padding(2);
             this.EnableUpperTooling.Name = "EnableUpperTooling";
             this.EnableUpperTooling.Size = new System.Drawing.Size(248, 32);
@@ -2091,13 +2093,25 @@ namespace MesDatas.Views
             // 
             this.EnablePrintCode.AutoSize = true;
             this.EnablePrintCode.ImeMode = System.Windows.Forms.ImeMode.NoControl;
-            this.EnablePrintCode.Location = new System.Drawing.Point(625, 56);
+            this.EnablePrintCode.Location = new System.Drawing.Point(625, 48);
             this.EnablePrintCode.Margin = new System.Windows.Forms.Padding(2);
             this.EnablePrintCode.Name = "EnablePrintCode";
             this.EnablePrintCode.Size = new System.Drawing.Size(206, 32);
             this.EnablePrintCode.TabIndex = 70;
             this.EnablePrintCode.Text = "勾选启用打印模板";
             this.EnablePrintCode.UseVisualStyleBackColor = true;
+            // 
+            // chkEnablePrePrintCheck
+            // 
+            this.chkEnablePrePrintCheck.AutoSize = true;
+            this.chkEnablePrePrintCheck.ImeMode = System.Windows.Forms.ImeMode.NoControl;
+            this.chkEnablePrePrintCheck.Location = new System.Drawing.Point(625, 92);
+            this.chkEnablePrePrintCheck.Margin = new System.Windows.Forms.Padding(2);
+            this.chkEnablePrePrintCheck.Name = "chkEnablePrePrintCheck";
+            this.chkEnablePrePrintCheck.Size = new System.Drawing.Size(248, 32);
+            this.chkEnablePrePrintCheck.TabIndex = 71;
+            this.chkEnablePrePrintCheck.Text = "勾选启用打印前防重检查";
+            this.chkEnablePrePrintCheck.UseVisualStyleBackColor = true;
             // 
             // chkBanFixtureUpload
             // 
@@ -8074,6 +8088,7 @@ namespace MesDatas.Views
         private ComboBox cboProductMode;
         private CheckBox EnableTypeChangedVerify;
         private CheckBox EnablePrintCode;
+        private CheckBox chkEnablePrePrintCheck;
         private CheckBox chkBanTorque;
         private CheckBox EnableResultUpload;
         private CheckBox EnableFluentVerify;

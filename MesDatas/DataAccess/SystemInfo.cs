@@ -94,6 +94,12 @@ namespace MesDatas.DataAcess
         public bool EnablePrint { get; set; } = false;
 
         /// <summary>
+        /// 勾选启用条码打印前防重检查（近1小时与近20个条码对比）
+        /// </summary>
+        [SugarColumn(ColumnName = "EnablePrePrintCheck", IsNullable = true, ColumnDescription = "勾选启用打印前防重检查")]
+        public bool EnablePrePrintCheck { get; set; } = false;
+
+        /// <summary>
         /// 勾选启用工装机程序
         /// </summary>
         [SugarColumn(ColumnName = "EnableFixtureMachine", IsNullable = true, ColumnDescription = "勾选启用工装机程序")]

@@ -328,6 +328,7 @@
     <Compile Include="Services\MesOutboxStore.cs" />
     <Compile Include="Services\WorkOrderHistoryStore.cs" />
     <Compile Include="Services\WeightMesStatusStore.cs" />
+    <Compile Include="Services\PrintBarcodeHistoryStore.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Services\ResourceManager.cs" />

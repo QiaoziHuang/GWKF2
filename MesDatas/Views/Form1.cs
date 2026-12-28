@@ -64,6 +64,8 @@ namespace MesDatas.Views
         private PLCAdress plcAddress;
         private readonly MesOutboxStore _mesOutboxStore = new MesOutboxStore();
         private readonly WeightMesStatusStore _weightMesStatusStore = new WeightMesStatusStore();
+        private readonly object _printBarcodeHistoryLock = new object();
+        private PrintBarcodeHistoryStore _printBarcodeHistoryStore;
         private readonly object _weightMesStatusLock = new object();
         private readonly Dictionary<string, WeightMesStatusInfo> _weightMesStatus = new Dictionary<string, WeightMesStatusInfo>(StringComparer.OrdinalIgnoreCase);
         private bool _isMesOutboxRetryTaskStarted;
@@ -1927,6 +1929,7 @@ namespace MesDatas.Views
         {
             if (!EnablePrintCode.Checked && Global.Instance.CurDataBaseName != "装配机") return;
             PlcCode plcCode = GetPlcCode(PlcAddressGroup.Print);
+            GetPrintBarcodeHistoryStore().Load();
 
             try
             {
@@ -2126,11 +2129,64 @@ namespace MesDatas.Views
 
                         bool isPrintSuccess = false;
                         string failReason;
+                        bool enablePrePrintCheck = chkEnablePrePrintCheck.GetPropertySafely(c => c.Checked);
+                        bool allowProceedToPrint = true;
+                        bool manualOverride = false;
 
                         // ---------------------------------------------------------
-                        // 【核心新增】：重复打印拦截逻辑
+                        // 【核心逻辑】：打印前防重检查（近1小时 + 最近20个条码） / 旧版紧邻跳过
                         // ---------------------------------------------------------
-                        if (sn2UploadMes4Print == lastPrintedBarcode && !string.IsNullOrEmpty(sn2UploadMes4Print))
+                        if (enablePrePrintCheck)
+                        {
+                            PrePrintCheckResult preCheck = GetPrintBarcodeHistoryStore().Check(sn2UploadMes4Print);
+                            if (preCheck.IsDuplicate)
+                            {
+                                string employee = txtUser.GetPropertySafely(c => c.Text);
+                                Log4netHelper.LogLabelPrint("PRINT_PRECHECK_HIT", "命中打印前防重检查，等待人工确认", new Dictionary<string, object>
+                                {
+                                    { "barcode", sn2UploadMes4Print },
+                                    { "hit1Hour", preCheck.HitWithinTimeWindow },
+                                    { "hitRecent20", preCheck.HitWithinRecentCount },
+                                    { "lastPrintedAt", preCheck.LastPrintedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? string.Empty },
+                                    { "recentPosition", preCheck.RecentPositionFromLatest?.ToString() ?? "-" },
+                                    { "elapsedSeconds", preCheck.ElapsedSinceLastPrint.HasValue ? (int)preCheck.ElapsedSinceLastPrint.Value.TotalSeconds : -1 }
+                                }, level: "WARN");
+
+                                PrinterSignal.AppendToComponent($"【打印前防重拦截】条码 [{sn2UploadMes4Print}] 命中重复检查，等待人工确认……");
+                                lblRunningStatus.ExecuteSafely(c => { c.Text = $"重复确认中: {sn2UploadMes4Print}"; c.ForeColor = Color.DarkOrange; });
+
+                                DialogResult confirm = ConfirmPrePrintDuplicateOnUi(preCheck);
+                                if (confirm == DialogResult.Yes)
+                                {
+                                    manualOverride = true;
+                                    Log4netHelper.LogLabelPrint("PRINT_PRECHECK_CONTINUE", "操作员确认继续打印", new Dictionary<string, object>
+                                    {
+                                        { "barcode", sn2UploadMes4Print },
+                                        { "employee", employee },
+                                        { "hit1Hour", preCheck.HitWithinTimeWindow },
+                                        { "hitRecent20", preCheck.HitWithinRecentCount }
+                                    }, level: "WARN");
+                                    PrinterSignal.AppendToComponent($"【打印前防重】操作员选择继续打印: {sn2UploadMes4Print}");
+                                }
+                                else
+                                {
+                                    allowProceedToPrint = false;
+                                    isPrintSuccess = false;
+                                    Log4netHelper.LogLabelPrint("PRINT_PRECHECK_EXCLUDE", "操作员选择排除产品，取消本次打印并反馈PLC", new Dictionary<string, object>
+                                    {
+                                        { "barcode", sn2UploadMes4Print },
+                                        { "employee", employee },
+                                        { "feedback", addrInfo.PrintFeedback },
+                                        { "value", 2 },
+                                        { "hit1Hour", preCheck.HitWithinTimeWindow },
+                                        { "hitRecent20", preCheck.HitWithinRecentCount }
+                                    }, level: "WARN");
+                                    PrinterSignal.AppendToComponent($"【打印前防重】操作员选择排除产品，取消打印并反馈PLC({addrInfo.PrintFeedback}=2): {sn2UploadMes4Print}");
+                                    lblRunningStatus.ExecuteSafely(c => { c.Text = $"重复排除: {sn2UploadMes4Print}"; c.ForeColor = Color.Red; });
+                                }
+                            }
+                        }
+                        else if (sn2UploadMes4Print == lastPrintedBarcode && !string.IsNullOrEmpty(sn2UploadMes4Print))
                         {
                             PrinterSignal.AppendToComponent($"【拦截重复触发】条码 [{sn2UploadMes4Print}] 已打印过，直接放行PLC。");
                             Log4netHelper.LogLabelPrint("PRINT_DUPLICATE_SKIP", "条码已打印过，直接放行PLC", new Dictionary<string, object>
@@ -2141,10 +2197,12 @@ namespace MesDatas.Views
 
                             // 伪装成成功，跳过下方物理打印，直接走第9步反馈PLC
                             isPrintSuccess = true;
+                            allowProceedToPrint = false;
                         }
-                        else
+
+                        if (allowProceedToPrint)
                         {
-                            // 只有当条码不同时，才走物理打印与MES请求流程
+                            // 只有允许继续时，才走物理打印与MES请求流程
                             PrinterSignal.AppendToComponent($"收到新打印请求: {sn2UploadMes4Print}");
                             Log4netHelper.LogLabelPrint("PRINT_REQUEST", "收到新打印请求", new Dictionary<string, object>
                             {
@@ -2153,9 +2211,10 @@ namespace MesDatas.Views
                             lblRunningStatus.ExecuteSafely(c => { c.Text = $"正在处理: {sn2UploadMes4Print}"; c.ForeColor = Color.Blue; });
 
                             // 6. 调用 MES 接口
+                            string planNoForPrint = OrderNo.GetPropertySafely(c => c.Text);
                             var json = new JObject
                             {
-                                {"PlanNo", OrderNo.GetPropertySafely( c=>c.Text) },//生产工单号
+                                {"PlanNo", planNoForPrint },//生产工单号
                                 {"PrdSN", sn2UploadMes4Print },
                                 {"Employee", txtUser.GetPropertySafely( c=>c.Text) }
                             };
@@ -2192,8 +2251,9 @@ namespace MesDatas.Views
                                 }
                                 isPrintSuccess = true;
 
-                                // 【新增】：更新缓存记录，记住这个已成功的条码
+                                // 【新增】：更新缓存记录，记住这个已成功的条码（含近1小时/近20个持久化历史）
                                 lastPrintedBarcode = sn2UploadMes4Print;
+                                RecordPrintedBarcodeHistory(sn2UploadMes4Print, planNoForPrint, manualOverride);
 
                                 lblRunningStatus.ExecuteSafely(c => { c.Text = $"{sn2UploadMes4Print} 打印完成"; c.ForeColor = Color.Green; });
                                 PrinterSignal.AppendToComponent("打印指令已发送");
@@ -2203,7 +2263,8 @@ namespace MesDatas.Views
                                     { "printer", configuredPrinter },
                                     { "port", string.IsNullOrWhiteSpace(printerPort) ? "CODESOFT默认" : printerPort },
                                     { "activePrinter", activePrinter },
-                                    { "printResult", printResult }
+                                    { "printResult", printResult },
+                                    { "manualOverride", manualOverride }
                                 });
                             }
                             else
@@ -2216,7 +2277,7 @@ namespace MesDatas.Views
                                     { "barcode", sn2UploadMes4Print }
                                 }, level: "ERROR");
 
-                                // 注意：失败时不要更新 lastPrintedBarcode，这样下次PLC重试时还能进来
+                                // 注意：失败时不要更新 lastPrintedBarcode 和打印历史，这样下次PLC重试时还能进来
                             }
                         }
 
@@ -2297,6 +2358,70 @@ namespace MesDatas.Views
                 {
                     // ignored
                 }
+            }
+        }
+
+        /// <summary>
+        /// 获取当前设备对应的打印条码历史缓存实例（按数据库/设备范围隔离）。
+        /// </summary>
+        private PrintBarcodeHistoryStore GetPrintBarcodeHistoryStore()
+        {
+            lock (_printBarcodeHistoryLock)
+            {
+                if (_printBarcodeHistoryStore == null)
+                {
+                    string storagePath = PrintBarcodeHistoryStore.BuildDefaultStoragePath(Global.Instance?.CurDataBaseName);
+                    _printBarcodeHistoryStore = new PrintBarcodeHistoryStore(storagePath);
+                }
+
+                return _printBarcodeHistoryStore;
+            }
+        }
+
+        /// <summary>
+        /// 记录已成功打印的条码历史，持久化失败只写日志不阻断生产打印。
+        /// </summary>
+        private void RecordPrintedBarcodeHistory(string barcode, string planNo, bool manualOverride)
+        {
+            GetPrintBarcodeHistoryStore().RecordPrinted(
+                barcode,
+                planNo: planNo,
+                manualOverride: manualOverride,
+                onPersistError: ex =>
+                {
+                    Log4netHelper.LogLabelPrint("PRINT_HISTORY_SAVE_ERROR", "打印条码历史落盘失败", new Dictionary<string, object>
+                    {
+                        { "barcode", barcode }
+                    }, ex, "WARN");
+                });
+        }
+
+        /// <summary>
+        /// 在 UI 线程弹出打印前防重确认框，默认选中“否”以防误操作放行重复标签。
+        /// </summary>
+        private DialogResult ConfirmPrePrintDuplicateOnUi(PrePrintCheckResult preCheck)
+        {
+            if (preCheck == null || IsDisposed || !IsHandleCreated)
+                return DialogResult.No;
+
+            try
+            {
+                return (DialogResult)this.Invoke((Func<DialogResult>)(() =>
+                    MessageBox.Show(
+                        this,
+                        preCheck.BuildPromptMessage(),
+                        "条码打印前防重检查",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2)));
+            }
+            catch (ObjectDisposedException)
+            {
+                return DialogResult.No;
+            }
+            catch (InvalidOperationException)
+            {
+                return DialogResult.No;
             }
         }
 
@@ -5846,6 +5971,7 @@ namespace MesDatas.Views
             EnableGetNextBoard.Checked = systemInfo.EnablePanelizationFetch;    // 勾选启用获取拼版
             BanReadBarcode.Checked = systemInfo.BanBarcodeFetch;                // 勾选屏蔽条码读取
             EnablePrintCode.Checked = systemInfo.EnablePrint;                   // 勾选启用打印模板
+            chkEnablePrePrintCheck.Checked = systemInfo.EnablePrePrintCheck;    // 勾选启用打印前防重检查
             EnableFluentVerify.Checked = systemInfo.EnableRouteCheck;           // 勾选启用流程验证
             EnableUpperTooling.Checked = systemInfo.EnableFixtureMachine;       // 勾选启用上工装机程序
             EnableTypeChangedVerify.Checked = systemInfo.EnableModelVerify;     // 勾选启用型号切换校验
@@ -7479,6 +7605,7 @@ namespace MesDatas.Views
             systemInfo.EnablePanelizationFetch = EnableGetNextBoard.Checked;    // 勾选启用获取拼版
             systemInfo.BanBarcodeFetch = BanReadBarcode.Checked;                // 勾选屏蔽条码读取
             systemInfo.EnablePrint = EnablePrintCode.Checked;                   // 勾选启用打印模板
+            systemInfo.EnablePrePrintCheck = chkEnablePrePrintCheck.Checked;    // 勾选启用打印前防重检查
             systemInfo.EnableRouteCheck = EnableFluentVerify.Checked;           // 勾选启用流程验证
             systemInfo.EnableFixtureMachine = EnableUpperTooling.Checked;       // 勾选启用上工装机程序
             systemInfo.EnableModelVerify = EnableTypeChangedVerify.Checked;     // 勾选启用型号切换校验
